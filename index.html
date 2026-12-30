@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Quick-N-Go POS</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <style>
+    :root {
+      --primary: #8b5a2b;
+      --primary-dark: #6f461e;
+      --bg: #f8f5f2;
+      --card: #ffffff;
+      --border: #e5ddd5;
+      --text: #2c1e12;
+      --muted: #7c6f64;
+      --danger: #dc2626;
+      --success: #15803d;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
+
+    /* Custom In-Page Toast Notification */
+    #toast {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%) translateY(-20px);
+      background: #1f2937; color: #fff; padding: 12px 20px; border-radius: 10px;
+      font-size: 13px; font-weight: 700; box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+      z-index: 9999; opacity: 0; pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      text-align: center; max-width: 90vw; white-space: pre-line;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #toast.success { background: var(--success); }
+    #toast.error { background: var(--danger); }
+
+    /* Login Screen */
+    #loginScreen {
+      position: fixed; inset: 0; background: var(--bg); z-index: 100;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .login-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 24px; width: 100%; max-width: 340px; text-align: center;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+    }
+    .pin-dots { display: flex; justify-content: center; gap: 10px; margin: 16px 0; }
+    .pin-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--primary); }
+    .pin-dot.filled { background: var(--primary); }
+    .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+    .key-btn {
+      padding: 16px; font-size: 20px; font-weight: 700; border-radius: 10px;
+      border: 1px solid var(--border); background: #fff; color: var(--text); cursor: pointer;
+    }
+    .key-btn:active { background: #ede6de; }
+    .key-btn.action { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .login-err { color: var(--danger); font-size: 13px; min-height: 18px; margin-top: 8px; }
+
+    /* Top Bar */
+    .topbar {
+      background: var(--primary); color: #fff; padding: 10px 14px;
+      display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0; z-index: 20;
+    }
+    .top-row { display: flex; justify-content: space-between; align-items: center; }
+    .brand { font-size: 16px; font-weight: 800; }
+    .user-pill { font-size: 11px; background: rgba(255,255,255,0.2); padding: 4px 10px; border-radius: 999px; }
+    .nav { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .nav button {
+      white-space: nowrap; background: rgba(255,255,255,0.16); color: #fff; border: none;
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .nav button.active { background: #fff; color: var(--primary); }
+
+    /* Universal Date Range Bar (Hidden for Cashier) */
+    #dateRangeBar {
+      background: #fff; border-bottom: 1px solid var(--border);
+      padding: 8px 14px; display: none; gap: 8px; align-items: center; flex-wrap: wrap;
+    }
+
+    /* Layout */
+    .view { display: none; flex: 1; padding: 12px; gap: 12px; }
+    .view.active { display: flex; flex-direction: column; }
+    .pane { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+    .pane-pad { padding: 12px; }
+
+    /* Menu */
+    .search-row { display: flex; gap: 8px; margin-bottom: 8px; }
+    .search-row input { flex: 1; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+    .categories { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+    .cat-btn {
+      white-space: nowrap; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
+      background: #fff; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer;
+    }
+    .cat-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .product-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 12px;
+      max-height: 46vh; overflow-y: auto;
+    }
+    .product-card {
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
+    }
+    .badge { font-size: 9px; font-weight: 700; color: var(--primary); background: #f3e8dc; padding: 2px 6px; border-radius: 4px; align-self: flex-start; }
+    .status-pill { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+    .status-active, .status-received { background: #dcfce7; color: #166534; }
+    .status-pending { background: #fef3c7; color: #92400e; }
+    .status-void { background: #fee2e2; color: #991b1b; }
+    .void-row { opacity: 0.6; text-decoration: line-through; background: #fef2f2; }
+
+    .p-name { font-size: 12px; font-weight: 700; line-height: 1.25; }
+    .p-price { font-size: 13px; font-weight: 800; }
+    .p-stock { font-size: 10px; color: var(--muted); }
+    .p-stock.low { color: var(--danger); font-weight: 700; }
+    .btn-add {
+      width: 100%; padding: 8px; background: var(--primary); color: #fff;
+      border: none; border-radius: 6px; font-weight: 700; font-size: 12px; cursor: pointer;
+    }
+    .btn-sm { padding: 5px 9px; border-radius: 6px; border: none; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .btn-void { background: #fee2e2; color: #991b1b; }
+    .btn-receive { background: #dcfce7; color: #166534; }
+
+    /* Cart & Payments */
+    select, input { width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+    .cart-item {
+      display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
+      padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12px;
+    }
+    .qty-ctrl { display: flex; align-items: center; gap: 6px; }
+    .qty-ctrl button { width: 26px; height: 26px; border: 1px solid var(--border); background: #fff; border-radius: 6px; font-weight: 700; }
+    .pay-box { background: #faf7f4; padding: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .total-bar {
+      background: var(--primary); color: #fff; padding: 12px; border-radius: 10px;
+      display: flex; justify-content: space-between; font-size: 17px; font-weight: 800;
+    }
+    .quick-bills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .bill-btn {
+      padding: 7px 4px; font-size: 11px; font-weight: 700; border-radius: 6px;
+      border: 1px solid var(--border); background: #fff; cursor: pointer;
+    }
+    .pay-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .pay-field label { display: block; font-size: 10px; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
+    .change-box {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; border-radius: 8px; background: #ecfdf5; border: 1px solid #bbf7d0;
+      font-size: 15px; font-weight: 800; color: var(--success);
+    }
+    .change-box.short { background: #fef2f2; border-color: #fecaca; color: var(--danger); }
+    .actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+    .btn-clear { padding: 12px; border: 1px solid var(--border); background: #fff; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    .btn-submit { padding: 12px; border: none; background: var(--primary); color: #fff; border-radius: 8px; font-weight: 800; font-size: 14px; cursor: pointer; }
+    .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    /* KPI Cards, Tables & Insight Bars */
+    .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .kpi { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .kpi-label { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .kpi-val { font-size: 18px; font-weight: 800; margin-top: 4px; color: var(--primary); }
+    .bar-row { display: grid; grid-template-columns: 95px 1fr 85px; gap: 8px; align-items: center; font-size: 12px; margin-bottom: 6px; }
+    .bar-track { background: #efe8e0; border-radius: 6px; height: 12px; overflow: hidden; }
+    .bar-fill { background: var(--primary); height: 100%; border-radius: 6px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { background: #f3eee9; font-weight: 700; }
+
+    /* Modals */
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); align-items: center; justify-content: center; z-index: 200; padding: 16px; }
+    .modal { background: #fff; padding: 20px; border-radius: 12px; width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 10px; }
+
+    @media (min-width: 850px) {
+      #posView.active { display: grid; grid-template-columns: 1.4fr 1fr; align-items: start; }
+      .product-grid { grid-template-columns: repeat(3, 1fr); max-height: 70vh; }
+      .kpi-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast"></div>
+
+  <!-- PIN LOGIN SCREEN (ALWAYS 6 DIGITS) -->
+  <div id="loginScreen">
+    <div class="login-card">
+      <div style="font-size:20px; font-weight:800; color:var(--primary);">Quick-N-Go</div>
+      <div style="font-size:13px; color:var(--muted); margin-top:4px;">Enter your 6-digit PIN (keypad or keyboard)</div>
+      <div class="pin-dots" id="pinDots">
+        <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+        <div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div>
+      </div>
+      <div class="login-err" id="loginErr"></div>
+      <div class="keypad">
+        <button class="key-btn" onclick="pressPin('1')">1</button>
+        <button class="key-btn" onclick="pressPin('2')">2</button>
+        <button class="key-btn" onclick="pressPin('3')">3</button>
+        <button class="key-btn" onclick="pressPin('4')">4</button>
+        <button class="key-btn" onclick="pressPin('5')">5</button>
+        <button class="key-btn" onclick="pressPin('6')">6</button>
+        <button class="key-btn" onclick="pressPin('7')">7</button>
+        <button class="key-btn" onclick="pressPin('8')">8</button>
+        <button class="key-btn" onclick="pressPin('9')">9</button>
+        <button class="key-btn" onclick="clearPin()">C</button>
+        <button class="key-btn" onclick="pressPin('0')">0</button>
+        <button class="key-btn action" onclick="doLogin()">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP NAVIGATION -->
+  <div class="topbar">
+    <div class="top-row">
+      <div class="brand">Quick-N-Go <span id="receiptBadge" style="font-weight:400; font-size:13px;"></span></div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span class="user-pill" id="userBadge"></span>
+        <button onclick="logout()" style="background:rgba(255,255,255,0.2); border:none; color:#fff; padding:4px 8px; border-radius:6px; font-size:11px; cursor:pointer;">Exit</button>
+      </div>
+    </div>
+    <div class="nav" id="navBar"></div>
+  </div>
+
+  <!-- UNIVERSAL DATE RANGE BAR (Hidden for Cashier) -->
+  <div id="dateRangeBar">
+    <span style="font-size:12px; font-weight:700; color:var(--muted);">DATE RANGE:</span>
+    <input type="date" id="rangeStart" style="width:auto; padding:6px 8px; font-size:12px;">
+    <span style="font-size:12px; color:var(--muted);">to</span>
+    <input type="date" id="rangeEnd" style="width:auto; padding:6px 8px; font-size:12px;">
+    <button class="btn-add" style="width:auto; padding:6px 14px;" onclick="loadData()">Apply</button>
+  </div>
+
+  <!-- 1. RECEIPT / POS VIEW (CASHIER ONLY) -->
+  <div id="posView" class="view">
+    <div class="pane">
+      <div class="pane-pad" style="border-bottom:1px solid var(--border);">
+        <div class="search-row">
+          <input type="text" id="searchInput" placeholder="Search items..." oninput="renderProducts()">
+        </div>
+        <div class="categories" id="categoryBar"></div>
+      </div>
+      <div class="product-grid" id="productGrid">Loading menu...</div>
+    </div>
+
+    <div class="pane">
+      <div class="pane-pad" style="border-bottom:1px solid var(--border); background:#faf7f4;">
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700;">
+          <span id="receiptNo">Receipt #-----</span>
+          <span id="cashierRemitPill" style="color:var(--primary);">My Today: ₱0.00</span>
+        </div>
+        <div style="margin-top:8px;">
+          <input type="text" id="clientName" value="WALK-IN" placeholder="Customer Name">
+        </div>
+      </div>
+
+      <div class="pane-pad" id="cartList" style="min-height:95px; max-height:26vh; overflow-y:auto;">
+        <div style="text-align:center; color:var(--muted); font-size:13px; padding:16px 0;">Tap items to add to receipt</div>
+      </div>
+
+      <div class="pay-box">
+        <div class="total-bar">
+          <span>TOTAL (<span id="totalCount">0</span>)</span>
+          <span id="totalAmount">₱0.00</span>
+        </div>
+
+        <div class="quick-bills">
+          <button class="bill-btn" onclick="quickExact('payCash')">Exact Cash</button>
+          <button class="bill-btn" onclick="quickExact('payGcash')">Exact GCash</button>
+          <button class="bill-btn" onclick="setCashBill(500)">₱500 Cash</button>
+          <button class="bill-btn" onclick="setCashBill(1000)">₱1,000 Cash</button>
+        </div>
+
+        <div class="pay-grid">
+          <div class="pay-field"><label>CASH</label><input type="number" id="payCash" placeholder="0" oninput="updateChange()"></div>
+          <div class="pay-field"><label>GCASH</label><input type="number" id="payGcash" placeholder="0" oninput="updateChange()"></div>
+          <div class="pay-field"><label>CREDIT CARD</label><input type="number" id="payCard" placeholder="0" oninput="updateChange()"></div>
+          <div class="pay-field"><label>BANK TRANSFER</label><input type="number" id="payBank" placeholder="0" oninput="updateChange()"></div>
+          <div class="pay-field" style="grid-column: span 2;"><label>CREDIT (UTANG / CHARGE)</label><input type="number" id="payCredit" placeholder="0" oninput="updateChange()"></div>
+        </div>
+
+        <div class="change-box" id="changeBox">
+          <span id="changeLabel">Change (Sukli)</span>
+          <span id="changeAmt">₱0.00</span>
+        </div>
+
+        <div class="actions">
+          <button class="btn-clear" onclick="clearCart()">Clear</button>
+          <button class="btn-submit" id="submitBtn" onclick="submitOrder()">Complete & Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. SALES HISTORY (CASHIER: Today only | MANAGER, OWNER & ADMIN: Date Range) -->
+  <div id="historyView" class="view">
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">My Remittance Today</div><div class="kpi-val" id="kpiCashier">₱0.00</div></div>
+      <div class="kpi"><div class="kpi-label">Active Sales (Range)</div><div class="kpi-val" id="kpiBranch">₱0.00</div></div>
+    </div>
+    <div class="pane pane-pad table-wrap">
+      <h3 style="margin:0 0 8px 0;" id="histTitle">Sales History</h3>
+      <table>
+        <thead><tr><th>Trans #</th><th>Date</th><th>Mode</th><th>Item</th><th>Qty</th><th>Amt</th><th>Status</th><th>Remarks / Void Reason</th><th>Action</th></tr></thead>
+        <tbody id="historyBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 3. COMMISSARY / RECEIVING / ADMIN DELIVERIES -->
+  <div id="commissaryView" class="view">
+    <div class="pane pane-pad" id="dispatchFormCard">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h3 style="margin:0;">Encode Delivery / Dispatch</h3>
+        <button class="btn-sm" style="background:var(--primary); color:#fff;" onclick="openNewItemModal()">+ New Item</button>
+      </div>
+      <div class="pay-grid">
+        <div class="pay-field"><label>DATE</label><input type="date" id="delDate"></div>
+        <div class="pay-field"><label>BRANCH</label>
+          <select id="delBranch">
+            <option value="BRANCH 1">BRANCH 1</option>
+            <option value="BRANCH 2">BRANCH 2</option>
+            <option value="BRANCH 3">BRANCH 3</option>
+          </select>
+        </div>
+        <div class="pay-field" style="grid-column: span 2;"><label>ITEM (FROM INVENTORY)</label>
+          <select id="delItemSelect"></select>
+        </div>
+        <div class="pay-field"><label>QUANTITY (PCS)</label><input type="number" id="delQty" placeholder="0"></div>
+        <div class="pay-field"><label>UNIT COST (₱)</label><input type="number" id="delCost" placeholder="0.00"></div>
+      </div>
+      <button class="btn-submit" style="margin-top:10px; width:100%;" onclick="saveDelivery()">Save Delivery</button>
+    </div>
+
+    <div class="pane pane-pad table-wrap">
+      <h3 style="margin:0 0 8px 0;">Deliveries (Date Range)</h3>
+      <table>
+        <thead><tr><th>Date</th><th>Branch</th><th>Item</th><th>Sent Qty</th><th>Rec. Qty</th><th>Variance</th><th>Status</th><th>Received By / Remarks</th><th>Action</th></tr></thead>
+        <tbody id="deliveryBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 4. RANGE SUMMARY (MANAGER & OWNER) -->
+  <div id="summaryView" class="view">
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">Active Sales (Range)</div><div class="kpi-val" id="sumRangeSales">₱0.00</div></div>
+      <div class="kpi"><div class="kpi-label">Total Qty (Range)</div><div class="kpi-val" id="sumRangeQty">0 pcs</div></div>
+      <div class="kpi"><div class="kpi-label">Cash</div><div class="kpi-val" id="sumCash">₱0.00</div></div>
+      <div class="kpi"><div class="kpi-label">GCash / Digital</div><div class="kpi-val" id="sumDigital">₱0.00</div></div>
+    </div>
+    <div class="pane pane-pad table-wrap">
+      <h3 style="margin:0 0 8px 0;">Payment Mode Breakdown</h3>
+      <table>
+        <thead><tr><th>Payment Mode</th><th>Amount</th><th>Share</th></tr></thead>
+        <tbody id="payBreakdownBody"></tbody>
+      </table>
+    </div>
+    <div class="pane pane-pad table-wrap">
+      <h3 style="margin:0 0 8px 0;">Top Selling Items (Selected Date Range)</h3>
+      <table>
+        <thead><tr><th>Item</th><th>Qty Sold</th><th>Sales</th></tr></thead>
+        <tbody id="topItemsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 5. ANALYSIS & INSIGHTS (OWNER ONLY) -->
+  <div id="insightsView" class="view">
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">Active Revenue</div><div class="kpi-val" id="insRev">₱0.00</div></div>
+      <div class="kpi"><div class="kpi-label">Transactions</div><div class="kpi-val" id="insTrans">0</div></div>
+      <div class="kpi"><div class="kpi-label">Avg Order Value</div><div class="kpi-val" id="insAov">₱0.00</div></div>
+      <div class="kpi"><div class="kpi-label">Zero/Neg Stock Items</div><div class="kpi-val" id="insLow" style="color:var(--danger);">0</div></div>
+    </div>
+    <div class="pane pane-pad">
+      <h3 style="margin:0 0 10px 0;">Daily Sales Trend (Selected Date Range)</h3>
+      <div id="dailyChart"></div>
+    </div>
+    <div class="pane pane-pad table-wrap">
+      <h3 style="margin:0 0 8px 0;">Stock Watchlist (Low / Negative Ending Inv.)</h3>
+      <table>
+        <thead><tr><th>Item</th><th>Category</th><th>Stock</th></tr></thead>
+        <tbody id="lowStockBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- MODAL: NEW ITEM (COMMISSARY) -->
+  <div id="newItemModal" class="modal-bg">
+    <div class="modal">
+      <h3 style="margin:0;">Add New Item to Inventory</h3>
+      <select id="niType">
+        <option value="COMBO">COMBO</option>
+        <option value="SINGLE ORDER">SINGLE ORDER</option>
+        <option value="PCS">PCS</option>
+        <option value="CUP">CUP</option>
+        <option value="BOTTLE">BOTTLE</option>
+        <option value="SUPPLIES">SUPPLIES</option>
+      </select>
+      <input type="text" id="niName" placeholder="Item Name (e.g. CHICKEN RICE)">
+      <input type="number" id="niPrice" placeholder="Selling Price (₱)">
+      <div class="actions">
+        <button class="btn-clear" onclick="closeModal('newItemModal')">Cancel</button>
+        <button class="btn-submit" onclick="saveNewItem()">Save Item</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RECEIVE DELIVERY (RECEIVING OFFICER) -->
+  <div id="receiveModal" class="modal-bg">
+    <div class="modal">
+      <h3 style="margin:0;">Receive Delivery</h3>
+      <div id="recInfo" style="font-size:12px; color:var(--muted);"></div>
+      <div class="pay-field">
+        <label>DATE RECEIVED</label>
+        <input type="date" id="recDate">
+      </div>
+      <div class="pay-field">
+        <label>ACTUAL QTY RECEIVED</label>
+        <input type="number" id="recActualQty" placeholder="Actual Quantity Received">
+      </div>
+      <div class="pay-field">
+        <label>REMARKS</label>
+        <input type="text" id="recRemarks" placeholder="e.g. Missing 2 pcs / Good condition">
+      </div>
+      <div class="actions">
+        <button class="btn-clear" onclick="closeModal('receiveModal')">Cancel</button>
+        <button class="btn-submit" onclick="confirmReceive()">Confirm Received</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: VOID TRANSACTION (ADMIN ONLY) -->
+  <div id="voidModal" class="modal-bg">
+    <div class="modal">
+      <h3 style="margin:0; color:var(--danger);">Void Transaction</h3>
+      <div id="voidInfo" style="font-size:12px; color:var(--muted);"></div>
+      <input type="text" id="voidReason" placeholder="Reason for voiding (Required)">
+      <div class="actions">
+        <button class="btn-clear" onclick="closeModal('voidModal')">Cancel</button>
+        <button class="btn-submit" style="background:var(--danger);" onclick="confirmVoid()">Confirm VOID</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =================================================================
+    // GITHUB PAGES API CONNECTOR (NO SECRETS EXPOSED IN FRONTEND)
+    // =================================================================
+    const API_URL = 'https://script.google.com/macros/s/AKfycbx5Fk8Zo3bMIuMVEDAber84xGZiuAqvjBumsgROBG3UKhdOjIlszCoSx2Ie8IextghI/exec';
+
+    async function callApi(action, extraData = {}) {
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // prevents CORS preflight
+        body: JSON.stringify({ action, ...extraData })
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      if (data && data.error) throw new Error(data.error);
+      return data;
+    }
+
+    let pinBuf = '';
+    let currentUser = null;
+    let products = [];
+    let cart = [];
+    let activeCategory = 'ALL';
+    let toastTimer = null;
+    let activeReceiveRow = null;
+    let activeVoidPayload = null;
+
+    // CORE RULES: Format Helpers
+    function fmtQty(n) {
+      return Math.round(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    }
+    function fmtPeso(n) {
+      return '₱' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fmtDate(val) {
+      const s = String(val || '').trim();
+      const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (iso) return `${iso[2]}-${iso[3]}-${iso[1]}`;
+      const mdy = s.match(/^(\d{2})-(\d{2})-(\d{4})/);
+      if (mdy) return `${mdy[1]}-${mdy[2]}-${mdy[3]}`;
+      return s;
+    }
+
+    function showToast(msg, type = 'success') {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'show ' + type;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = ''; }, 3200);
+    }
+    function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+    // PIN Login (Always 6 digits, Touch + Physical Keyboard)
+    function pressPin(d) {
+      if (pinBuf.length >= 6) return;
+      pinBuf += d;
+      updatePinDots();
+      if (pinBuf.length === 6) doLogin();
+    }
+    function backspacePin() {
+      if (pinBuf) {
+        pinBuf = pinBuf.slice(0, -1);
+        updatePinDots();
+        document.getElementById('loginErr').textContent = '';
+      }
+    }
+    function clearPin() {
+      pinBuf = '';
+      updatePinDots();
+      document.getElementById('loginErr').textContent = '';
+    }
+    function updatePinDots() {
+      document.querySelectorAll('.pin-dot').forEach((el, i) => el.classList.toggle('filled', i < pinBuf.length));
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (document.getElementById('loginScreen').style.display === 'none') return;
+      if (e.key >= '0' && e.key <= '9') { e.preventDefault(); pressPin(e.key); }
+      else if (e.key === 'Backspace') { e.preventDefault(); backspacePin(); }
+      else if (e.key === 'Escape' || e.key.toLowerCase() === 'c') { e.preventDefault(); clearPin(); }
+      else if (e.key === 'Enter') { e.preventDefault(); doLogin(); }
+    });
+
+    async function doLogin() {
+      if (pinBuf.length !== 6) {
+        document.getElementById('loginErr').textContent = 'PIN must be exactly 6 digits.';
+        return;
+      }
+      document.getElementById('loginErr').textContent = 'Checking...';
+      try {
+        const res = await callApi('loginByPin', { pin: pinBuf });
+        if (!res.success) {
+          document.getElementById('loginErr').textContent = res.message || 'Invalid 6-digit PIN.';
+          pinBuf = ''; updatePinDots();
+          return;
+        }
+        currentUser = res.user;
+        document.getElementById('loginScreen').style.display = 'none';
+        document.getElementById('userBadge').textContent = `${currentUser.name} (${currentUser.role})`;
+        buildRoleNav();
+        await loadData();
+      } catch (err) {
+        document.getElementById('loginErr').textContent = 'Connection error: ' + err.message;
+        pinBuf = ''; updatePinDots();
+      }
+    }
+
+    function logout() {
+      currentUser = null; pinBuf = ''; clearPin();
+      document.getElementById('loginScreen').style.display = 'flex';
+    }
+
+    function buildRoleNav() {
+      const r = currentUser.role;
+      const custom = String(currentUser.accessTabs || '').toUpperCase();
+      const useCustom = custom && custom !== 'ALL';
+
+      document.getElementById('dateRangeBar').style.display = (r === 'CASHIER' && !useCustom) ? 'none' : 'flex';
+      document.getElementById('histTitle').textContent = (r === 'CASHIER' && !useCustom) ? 'My Sales Today (Real-Time)' : 'Sales History (Date Range)';
+
+      let tabs = [];
+      if (useCustom) {
+        if (custom.includes('RECEIPT')) tabs.push({ id: 'pos', label: 'Receipt' });
+        if (custom.includes('SALES')) tabs.push({ id: 'history', label: 'Sales History' });
+        if (custom.includes('SUMMARY')) tabs.push({ id: 'summary', label: 'Range Summary' });
+        if (custom.includes('INSIGHT')) tabs.push({ id: 'insights', label: 'Analysis & Insights' });
+        if (custom.includes('DISPATCH') || custom.includes('DELIVERY')) {
+          document.getElementById('dispatchFormCard').style.display = (r === 'COMMISSARY' || custom.includes('DISPATCH')) ? 'block' : 'none';
+          tabs.push({ id: 'commissary', label: custom.includes('DISPATCH') ? 'Dispatch' : 'Receiving (' + currentUser.branch + ')' });
+        }
+        if (custom.includes('RECEIVING') && !tabs.some(t => t.id === 'commissary')) {
+          document.getElementById('dispatchFormCard').style.display = 'none';
+          tabs.push({ id: 'commissary', label: 'Receiving (' + currentUser.branch + ')' });
+        }
+      }
+
+      if (tabs.length === 0) {
+        if (r === 'CASHIER') {
+          tabs = [{ id: 'pos', label: 'Receipt' }, { id: 'history', label: 'Sales History' }];
+        } else if (r === 'COMMISSARY') {
+          document.getElementById('dispatchFormCard').style.display = 'block';
+          tabs = [{ id: 'commissary', label: 'Dispatch' }];
+        } else if (r === 'RECEIVING OFFICER') {
+          document.getElementById('dispatchFormCard').style.display = 'none';
+          tabs = [{ id: 'commissary', label: 'Receiving (' + currentUser.branch + ')' }];
+        } else if (r === 'ADMIN') {
+          document.getElementById('dispatchFormCard').style.display = 'none';
+          tabs = [{ id: 'history', label: 'Sales (Void)' }, { id: 'commissary', label: 'Deliveries (Void)' }];
+        } else if (r === 'MANAGER') {
+          tabs = [{ id: 'summary', label: 'Range Summary' }, { id: 'history', label: 'Sales History' }];
+        } else if (r === 'OWNER') {
+          tabs = [
+            { id: 'insights', label: 'Analysis & Insights' },
+            { id: 'summary', label: 'Range Summary' },
+            { id: 'history', label: 'Sales History' }
+          ];
+        }
+      }
+
+      document.getElementById('navBar').innerHTML = tabs.map((t, i) =>
+        `<button class="${i === 0 ? 'active' : ''}" data-view="${t.id}" onclick="switchView('${t.id}')">${t.label}</button>`
+      ).join('') + `<button onclick="loadData()">↻</button>`;
+      switchView(tabs[0].id);
+    }
+
+    function switchView(viewId) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById(viewId + 'View').classList.add('active');
+      document.querySelectorAll('#navBar button[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === viewId));
+    }
+
+    function initDateRangeDefaults() {
+      const today = new Date().toISOString().slice(0, 10);
+      if (!document.getElementById('rangeStart').value) document.getElementById('rangeStart').value = today;
+      if (!document.getElementById('rangeEnd').value) document.getElementById('rangeEnd').value = today;
+      if (!document.getElementById('delDate').value) document.getElementById('delDate').value = today;
+    }
+
+    async function loadData() {
+      initDateRangeDefaults();
+      const startDate = document.getElementById('rangeStart').value;
+      const endDate = document.getElementById('rangeEnd').value;
+
+      try {
+        const data = await callApi('getPosData', { userObj: currentUser, startDate, endDate });
+        products = data.products || [];
+        const s = data.summary || {};
+        const pb = s.paymentBreakdown || {};
+
+        document.getElementById('receiptNo').textContent = 'Receipt #' + (data.nextTransNo || '00001');
+        document.getElementById('receiptBadge').textContent = '#' + (data.nextTransNo || '');
+        document.getElementById('cashierRemitPill').textContent = 'My Today: ' + fmtPeso(s.cashierTodayTotal);
+        document.getElementById('kpiCashier').textContent = fmtPeso(s.cashierTodayTotal);
+        document.getElementById('kpiBranch').textContent = fmtPeso(s.rangeTotal);
+
+        document.getElementById('sumRangeSales').textContent = fmtPeso(s.rangeTotal);
+        document.getElementById('sumRangeQty').textContent = fmtQty(s.rangeQty) + ' pcs';
+        document.getElementById('sumCash').textContent = fmtPeso(pb.CASH);
+        document.getElementById('sumDigital').textContent = fmtPeso((pb.GCASH || 0) + (pb['CREDIT CARD'] || 0) + (pb['BANK TRANSFER'] || 0));
+
+        document.getElementById('insRev').textContent = fmtPeso(s.rangeTotal);
+        document.getElementById('insTrans').textContent = fmtQty(s.transCount);
+        document.getElementById('insAov').textContent = fmtPeso(s.avgOrderValue);
+        document.getElementById('insLow').textContent = fmtQty((s.lowStockItems || []).length);
+
+        renderDeliveryItemDropdown();
+        renderCategories();
+        renderProducts();
+        renderHistory(data.recentSales || []);
+        renderDeliveries(data.deliveries || []);
+        renderTopItems(s.topItems || []);
+        renderPaymentBreakdown(pb, s.rangeTotal || 0);
+        renderDailyChart(s.dailyTotals || []);
+        renderLowStock(s.lowStockItems || []);
+      } catch (err) {
+        showToast('Error loading data: ' + err.message, 'error');
+      }
+    }
+
+    function renderDeliveryItemDropdown() {
+      const sel = document.getElementById('delItemSelect');
+      sel.innerHTML = products.map(p => `<option value="${p.name}">${p.name} (${p.type})</option>`).join('');
+    }
+
+    function renderCategories() {
+      const cats = ['ALL', ...new Set(products.map(p => p.type))];
+      document.getElementById('categoryBar').innerHTML = cats.map(c =>
+        `<button class="cat-btn ${c === activeCategory ? 'active' : ''}" onclick="activeCategory='${c}';renderCategories();renderProducts();">${c}</button>`
+      ).join('');
+    }
+
+    function renderProducts() {
+      const q = document.getElementById('searchInput').value.toLowerCase();
+      const filtered = products.filter(p => (activeCategory === 'ALL' || p.type === activeCategory) && p.name.toLowerCase().includes(q));
+      document.getElementById('productGrid').innerHTML = filtered.map(p => `
+        <div class="product-card">
+          <span class="badge">${p.type}</span>
+          <div class="p-name">${p.name}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="p-price">${fmtPeso(p.price)}</span>
+            <span class="p-stock ${p.stock <= 0 ? 'low' : ''}">Stock: ${fmtQty(p.stock)}</span>
+          </div>
+          <button class="btn-add" onclick="addToCart('${p.name.replace(/'/g, "\\'")}')">+ Add</button>
+        </div>
+      `).join('');
+    }
+
+    function addToCart(name) {
+      const prod = products.find(p => p.name === name);
+      if (!prod) return;
+      const ex = cart.find(c => c.name === name);
+      if (ex) ex.qty += 1; else cart.push({ name: prod.name, price: prod.price, qty: 1 });
+      renderCart();
+    }
+    function updateQty(i, d) { cart[i].qty += d; if (cart[i].qty <= 0) cart.splice(i, 1); renderCart(); }
+    function clearCart() {
+      cart = [];
+      ['payCash', 'payGcash', 'payCard', 'payBank', 'payCredit'].forEach(id => { document.getElementById(id).value = ''; });
+      renderCart();
+    }
+    function quickExact(fieldId) {
+      const total = cart.reduce((s, i) => s + i.qty * i.price, 0);
+      ['payCash', 'payGcash', 'payCard', 'payBank', 'payCredit'].forEach(id => {
+        document.getElementById(id).value = (id === fieldId) ? total : '';
+      });
+      updateChange();
+    }
+    function setCashBill(val) { document.getElementById('payCash').value = val; updateChange(); }
+
+    function renderCart() {
+      const list = document.getElementById('cartList');
+      list.innerHTML = cart.length === 0
+        ? '<div style="text-align:center; color:var(--muted); font-size:13px; padding:16px 0;">Tap items to add to receipt</div>'
+        : cart.map((item, i) => `
+          <div class="cart-item">
+            <div><strong>${item.name}</strong><div style="color:var(--muted);">${fmtPeso(item.price)}</div></div>
+            <div class="qty-ctrl">
+              <button onclick="updateQty(${i},-1)">-</button><span>${fmtQty(item.qty)}</span><button onclick="updateQty(${i},1)">+</button>
+            </div>
+            <div style="font-weight:700;">${fmtPeso(item.qty * item.price)}</div>
+          </div>`).join('');
+      const total = cart.reduce((s, i) => s + i.qty * i.price, 0);
+      document.getElementById('totalAmount').textContent = fmtPeso(total);
+      document.getElementById('totalCount').textContent = fmtQty(cart.reduce((s, i) => s + i.qty, 0));
+      updateChange();
+    }
+
+    function updateChange() {
+      const total = cart.reduce((s, i) => s + i.qty * i.price, 0);
+      const paid = ['payCash','payGcash','payCard','payBank','payCredit']
+        .reduce((s, id) => s + (parseFloat(document.getElementById(id).value) || 0), 0);
+      const diff = paid - total;
+      const box = document.getElementById('changeBox');
+
+      if (total === 0) {
+        box.classList.remove('short');
+        document.getElementById('changeLabel').textContent = 'Change (Sukli)';
+        document.getElementById('changeAmt').textContent = fmtPeso(0);
+        return;
+      }
+
+      box.classList.toggle('short', diff < 0);
+      document.getElementById('changeLabel').textContent = diff >= 0 ? 'Change (Sukli)' : 'Remaining Balance';
+      document.getElementById('changeAmt').textContent = fmtPeso(Math.abs(diff));
+    }
+
+    async function submitOrder() {
+      if (cart.length === 0) return showToast('Add items first.', 'error');
+
+      const total = cart.reduce((s, i) => s + i.qty * i.price, 0);
+      const modes = [
+        ['CASH', parseFloat(document.getElementById('payCash').value) || 0],
+        ['GCASH', parseFloat(document.getElementById('payGcash').value) || 0],
+        ['CREDIT CARD', parseFloat(document.getElementById('payCard').value) || 0],
+        ['BANK TRANSFER', parseFloat(document.getElementById('payBank').value) || 0],
+        ['CREDIT', parseFloat(document.getElementById('payCredit').value) || 0]
+      ].filter(([, v]) => v > 0);
+
+      const paid = modes.reduce((s, [, v]) => s + v, 0);
+      if (paid < total) {
+        return showToast(`Remaining balance: ${fmtPeso(total - paid)}\nEnter payment before saving.`, 'error');
+      }
+
+      let paymentMethod = 'CASH';
+      let splitDetails = '';
+      if (modes.length === 1) paymentMethod = modes[0][0];
+      else if (modes.length > 1) {
+        paymentMethod = 'SPLIT';
+        splitDetails = modes.map(([k, v]) => `${k}:${v}`).join(' ');
+      }
+
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true; btn.textContent = 'Saving...';
+      try {
+        const res = await callApi('submitOrder', {
+          order: {
+            paymentMethod,
+            client: document.getElementById('clientName').value.trim() || 'WALK-IN',
+            cashier: currentUser ? currentUser.name : '',
+            branch: currentUser ? currentUser.branch : 'BRANCH 1',
+            splitDetails,
+            items: cart
+          }
+        });
+        showToast(`Order #${res.transNo} saved!\n${paymentMethod} • ${fmtPeso(res.totalAmount)}`, 'success');
+        clearCart();
+        await loadData();
+      } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+      } finally {
+        btn.disabled = false; btn.textContent = 'Complete & Save';
+      }
+    }
+
+    // Commissary: Save Delivery & Add New Item
+    async function saveDelivery() {
+      try {
+        await callApi('submitDelivery', {
+          payload: {
+            date: document.getElementById('delDate').value,
+            branch: document.getElementById('delBranch').value,
+            item: document.getElementById('delItemSelect').value,
+            pcs: document.getElementById('delQty').value,
+            cost: document.getElementById('delCost').value,
+            dispatchedBy: currentUser ? currentUser.name : ''
+          }
+        });
+        showToast('Delivery dispatched!', 'success');
+        document.getElementById('delQty').value = '';
+        document.getElementById('delCost').value = '';
+        await loadData();
+      } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+      }
+    }
+
+    function openNewItemModal() { document.getElementById('newItemModal').style.display = 'flex'; }
+    async function saveNewItem() {
+      const name = document.getElementById('niName').value.trim();
+      const price = document.getElementById('niPrice').value;
+      const type = document.getElementById('niType').value;
+      if (!name) return showToast('Enter item name.', 'error');
+      try {
+        const res = await callApi('addProduct', { product: { type, name, price } });
+        closeModal('newItemModal');
+        document.getElementById('niName').value = '';
+        document.getElementById('niPrice').value = '';
+        showToast(`Added ${res.name} to Inventory!`, 'success');
+        await loadData();
+      } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+      }
+    }
+
+    // Receiving Officer: Receive Delivery Modal
+    function openReceiveModal(rowNumber, item, pcs) {
+      activeReceiveRow = rowNumber;
+      const today = new Date().toISOString().slice(0, 10);
+      document.getElementById('recInfo').textContent = `${item} • Dispatched: ${fmtQty(pcs)} pcs`;
+      document.getElementById('recDate').value = today;
+      document.getElementById('recActualQty').value = pcs;
+      document.getElementById('recRemarks').value = '';
+      document.getElementById('receiveModal').style.display = 'flex';
+    }
+    async function confirmReceive() {
+      const recDate = document.getElementById('recDate').value;
+      if (!recDate) return showToast('Please select Date Received.', 'error');
+      try {
+        await callApi('receiveDelivery', {
+          payload: {
+            rowNumber: activeReceiveRow,
+            dateReceived: recDate,
+            receivedQty: document.getElementById('recActualQty').value,
+            remarks: document.getElementById('recRemarks').value,
+            receivedBy: currentUser ? currentUser.name : ''
+          }
+        });
+        closeModal('receiveModal');
+        showToast('Delivery marked as RECEIVED!', 'success');
+        await loadData();
+      } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+      }
+    }
+
+    // Admin: Void Modal
+    function openVoidModal(targetType, transNo, rowNumber, label) {
+      activeVoidPayload = { targetType, transNo, rowNumber };
+      document.getElementById('voidInfo').textContent = label;
+      document.getElementById('voidReason').value = '';
+      document.getElementById('voidModal').style.display = 'flex';
+    }
+    async function confirmVoid() {
+      const reason = document.getElementById('voidReason').value.trim();
+      if (!reason) return showToast('Please enter a void reason.', 'error');
+      try {
+        const res = await callApi('voidTransaction', {
+          payload: {
+            ...activeVoidPayload,
+            role: currentUser.role,
+            adminName: currentUser.name,
+            reason
+          }
+        });
+        closeModal('voidModal');
+        showToast(res.message, 'success');
+        await loadData();
+      } catch (err) {
+        showToast('Error: ' + err.message, 'error');
+      }
+    }
+
+    function renderHistory(rows) {
+      const isAdmin = currentUser && currentUser.role === 'ADMIN';
+      document.getElementById('historyBody').innerHTML = rows.map(r => {
+        const isVoid = r.status === 'VOID';
+        const pill = `<span class="status-pill ${isVoid ? 'status-void' : 'status-active'}">${r.status}</span>`;
+        const note = isVoid ? `VOID: ${r.voidReason} (${r.voidedBy})` : r.remarks;
+        const action = (isAdmin && !isVoid)
+          ? `<button class="btn-sm btn-void" onclick="openVoidModal('SALES','${r.trans}',${r.rowNumber},'Void Trans #${r.trans}')">Void</button>`
+          : '';
+        return `<tr class="${isVoid ? 'void-row' : ''}"><td>${r.trans}</td><td>${fmtDate(r.date)}</td><td>${r.type}</td><td>${r.item}</td><td>${fmtQty(r.qty)}</td><td>${fmtPeso(r.amount)}</td><td>${pill}</td><td>${note}</td><td>${action}</td></tr>`;
+      }).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--muted);">No sales in this range.</td></tr>';
+    }
+
+    function renderDeliveries(rows) {
+      const isAdmin = currentUser && currentUser.role === 'ADMIN';
+      const isRec = currentUser && currentUser.role === 'RECEIVING OFFICER';
+      document.getElementById('deliveryBody').innerHTML = rows.map(r => {
+        const isVoid = r.status === 'VOID';
+        const isPending = r.status === 'PENDING';
+        const cls = isVoid ? 'status-void' : (isPending ? 'status-pending' : 'status-received');
+        const pill = `<span class="status-pill ${cls}">${r.status}</span>`;
+        const recQty = r.receivedQty === null ? '-' : fmtQty(r.receivedQty);
+        const variance = r.variance === null ? '-' : (r.variance === 0 ? '0' : (r.variance > 0 ? '+' + fmtQty(r.variance) : fmtQty(r.variance)));
+        const note = isVoid ? `VOID: ${r.voidReason}` : (r.receivedBy ? `${r.receivedBy}: ${r.receivingRemarks}` : '');
+        let action = '';
+        if (isRec && isPending) {
+          action = `<button class="btn-sm btn-receive" onclick="openReceiveModal(${r.rowNumber},'${r.item.replace(/'/g,"\\'")}',${r.pcs})">Receive</button>`;
+        } else if (isAdmin && !isVoid) {
+          action = `<button class="btn-sm btn-void" onclick="openVoidModal('DELIVERY','',${r.rowNumber},'Void ${r.item} (${fmtQty(r.pcs)} pcs)')">Void</button>`;
+        }
+        return `<tr class="${isVoid ? 'void-row' : ''}"><td>${fmtDate(r.date)}</td><td>${r.branch}</td><td>${r.item}</td><td>${fmtQty(r.pcs)}</td><td>${recQty}</td><td style="font-weight:700; color:${r.variance < 0 ? 'var(--danger)' : 'inherit'};">${variance}</td><td>${pill}</td><td>${note}</td><td>${action}</td></tr>`;
+      }).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--muted);">No deliveries in this range.</td></tr>';
+    }
+
+    function renderTopItems(rows) {
+      document.getElementById('topItemsBody').innerHTML = rows.map(r =>
+        `<tr><td>${r.name}</td><td>${fmtQty(r.qty)}</td><td>${fmtPeso(r.total)}</td></tr>`
+      ).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--muted);">No data.</td></tr>';
+    }
+    function renderPaymentBreakdown(pb, total) {
+      document.getElementById('payBreakdownBody').innerHTML = Object.entries(pb).map(([mode, amt]) => {
+        const pct = total > 0 ? ((amt / total) * 100).toFixed(1) : '0.0';
+        return `<tr><td>${mode}</td><td>${fmtPeso(amt)}</td><td>${pct}%</td></tr>`;
+      }).join('');
+    }
+    function renderDailyChart(rows) {
+      const maxVal = Math.max(1, ...rows.map(r => r.total));
+      document.getElementById('dailyChart').innerHTML = rows.map(r => {
+        const w = Math.max(4, Math.round((r.total / maxVal) * 100));
+        return `<div class="bar-row"><span>${fmtDate(r.date)}</span><div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div><span style="text-align:right;font-weight:700;">${fmtPeso(r.total)}</span></div>`;
+      }).join('') || '<div style="color:var(--muted);font-size:12px;">No daily sales data in this date range.</div>';
+    }
+    function renderLowStock(rows) {
+      document.getElementById('lowStockBody').innerHTML = rows.map(p =>
+        `<tr><td>${p.name}</td><td>${p.type}</td><td style="color:var(--danger);font-weight:700;">${fmtQty(p.stock)}</td></tr>`
+      ).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--muted);">All items in stock.</td></tr>';
+    }
+  </script>
+</body>
+</html>
